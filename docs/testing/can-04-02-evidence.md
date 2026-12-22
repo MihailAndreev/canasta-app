@@ -1,0 +1,4 @@
+# CAN-04-02 UI–Engine Integration · Review
+22 Dec 2026. P-013 v1 Advanced. Base 73c2c9d, rollback by reverting this commit.
+Local pass-and-play with automatic dealer draws, manual bottom selection/cut, six applyAction commands, round settlement and rotation. No persistence or online access control. Hidden-pile extra wild uses first engine-accepted candidate on opt-in. Engine unchanged. No deployment.
+T-029: node --test tests/ui/*.test.js tests/engine/*.test.js (Node 24.24.0) passed 104/104 including six new tests in tests/ui/can-04-02.test.js. Covers four seats, tie redraw, rejected actions, atomic opening with run key, prepend and locked undo, extra wild, scoring and next round. Controller smoke uses simulated DOM. Browser/device QA and a full interactive deal pending CAN-04-03. npm run build blocked by missing vite. AI credits/EUR unmeasured.

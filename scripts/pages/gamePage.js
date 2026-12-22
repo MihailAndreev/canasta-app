@@ -1,12 +1,47 @@
-import {fixture,scenarios,face} from '../../src/ui/fixtures.js';
-import {shell,screenContent,dialogContent} from '../../src/ui/screens.js';
-import {card,esc} from '../../src/ui/components.js';
+import {start} from '../../src/ui/session.js';
+import {getCard as face} from '../../src/engine/index.js';
+import {screenContent,dialogContent} from '../../src/ui/screens.js';
+import {card,esc,scoreBreakdown} from '../../src/ui/components.js';
 const root=document.querySelector('#game-app');
-let screen,view,selection=[],dialogSelection=[],dialogAction=null,packageMelds=[],trigger=null;
-function currentScreen(){const id=location.hash.slice(1);return scenarios.some(([key])=>key===id)?id:'play';}
-function render(){
- screen=currentScreen();view=fixture(screen);selection=[];dialogSelection=[];dialogAction=null;packageMelds=[];
- root.innerHTML=shell(screen,screenContent(screen,view,selection));
+let game,view,selection=[],dialogSelection=[],dialogAction=null,packageMelds=[],trigger=null;
+function page(body){
+ selection=[];dialogSelection=[];packageMelds=[];dialogAction=null;trigger=null;view=null;
+ root.innerHTML='<header class="app-header"><strong class="brand">♠ Canastify <span>2.0</span></strong><span>Локална партия · 4 играчи</span><button data-action="rules">Правила</button></header><main id="main" tabindex="-1">'+body+'</main><dialog id="action-dialog" aria-labelledby="dialog-title"></dialog>';
+ document.querySelector('#main').focus();
+}
+function home(){
+ page('<section class="intro"><h1>Българска канаста</h1><p>Играчите се редуват на едно устройство. При презареждане партията се губи.</p><button class="primary" data-action="start">Нова партия</button></section>');
+}
+function pass(rounds=[]){
+ const s=game.status();
+ const election=rounds.map(row=>'<div class="setup-cards">'+row.map(d=>'<span>Играч '+(d.seat+1)+' '+card(d.cardId)+'</span>').join('')+'</div>').join('');
+ page('<section class="intro"><h1>Предай на играч '+(s.currentSeat+1)+'</h1>'+election+'<p>Раздаване '+s.roundNumber+' · Раздава играч '+(s.dealerSeat+1)+'</p><button class="primary" data-action="show">'+(s.phase==='SETUP'?'Виж последните три карти':'Покажи ръката')+'</button></section>');
+}
+function show(){
+ if(game.status().phase==='SETUP'){
+  page('<section class="detail-screen"><h1>Избери от 0 до 3 карти</h1><div class="setup-cards">'+game.bottom().map(id=>card(id,{selectable:true})).join('')+'</div><label>Цепене <input id="cut-position" required type="number" min="0" max="109" value="0"></label><button data-action="deal">Раздай</button><p id="feedback" role="status"></p></section>');
+  return;
+ }
+ const v=game.view();
+ page(screenContent('play',v,[]));view=v;
+ const a=v.opening;
+ message(v.phase==='DRAW'?'Тегли или вземи купа.':a.pending?'Отваряне '+a.total+' / '+a.minimum+(a.ready?' · Готово за потвърждение при хвърляне':' · Добави точки или отмени'):'Свали, добави или хвърли карта.');
+}
+function end(){
+ const r=game.summary();
+ const teams=['1 и 3','2 и 4'].map(name=>({name}));
+ page('<section class="detail-screen"><h1>'+(r.winner!==null?'Печелят играчи '+teams[r.winner].name:r.tieBreak?'Равенство · допълнително раздаване':'Край на раздаването')+'</h1><p>'+(r.closingSeat===null?'Изчерпано тесте':'Затвори играч '+(r.closingSeat+1))+'</p>'+scoreBreakdown({teams,scoreBreakdown:r.scores})+(r.winner===null?'<button data-action="next">Следващо раздаване</button>':'<button data-action="start">Нова партия</button>')+'</section>');
+}
+function dispatch(command,auto=false){
+ const result=game.act(command,auto);
+ if(!result.ok){
+  message('Отказ · '+result.code+' — '+result.message,!!dialogAction);
+  return;
+ }
+ if(dialogAction)closeDialog();
+ if(game.status().phase==='ROUND_END')end();
+ else if(command.type==='DISCARD')pass();
+ else show();
 }
 function message(text,inside=false){const node=document.getElementById(inside?'dialog-feedback':'feedback');if(node)node.textContent=text;}
 function toggle(list,id,single=false){const i=list.indexOf(id);if(i!==-1)list.splice(i,1);else {if(single)list.length=0;list.push(id);}}
@@ -31,11 +66,6 @@ function showDialog(action,button,target){
  const d=document.querySelector('#action-dialog');d.innerHTML=dialogContent(action,view,dialogSelection,target);
  d.showModal();d.addEventListener('close',()=>{dialogAction=null;packageMelds=[];trigger?.focus();},{once:true});
 }
-function preview(command){
- // Only emits a typed intent. CAN-04-02 will dispatch to authoritative engine.
- root.dispatchEvent(new CustomEvent('canastify:preview-intent',{detail:structuredClone(command)}));
- message('Демо: '+command.type+' · командата е подготвена, не е изпълнена.');
-}
 function renderPackage(){
  const node=document.querySelector('#package-list');
  if(node)node.innerHTML=packageMelds.map(m=>'<div class="package-entry"><strong>'+esc(m.kind)+'</strong><div>'+m.cards.map(id=>card(id,{mini:true})).join('')+'</div></div>').join('');
@@ -50,6 +80,20 @@ root.addEventListener('click',event=>{
   updateSelection(dialog);return;
  }
  const action=button.dataset.action;if(!action)return;
+ if(action==='start'){const started=start();game=started.game;pass(started.rounds);return;}
+ if(action==='show'){show();return;}
+ if(action==='next'){game.next();pass();return;}
+ if(action==='deal'){
+  const cut=document.querySelector('#cut-position');
+  cut.max=109-selection.length;
+  if(!cut.reportValidity())return;
+  game.deal({takeBottomIds:selection,cutIndex:cut.valueAsNumber});show();return;
+ }
+ if(action==='rules'){
+  const d=document.querySelector('#action-dialog');
+  d.innerHTML='<button data-action="cancel">Затвори</button>'+screenContent('rules',{},[]).replace(/<a href=.*?<\/a>/,'').replace('<h1>','<h1 id="dialog-title">');
+  d.showModal();return;
+ }
  if(action==='sort'){
   const rank=['2','3','4','5','6','7','8','9','10','J','Q','K','A','JOKER'];
   view.hand.sort((a,b)=>rank.indexOf(face(a).rank)-rank.indexOf(face(b).rank)||a.localeCompare(b));
@@ -66,12 +110,7 @@ root.addEventListener('click',event=>{
   dialogSelection=[];renderPackage();updateSelection(true);message('Добавено в черновата на пакета.',true);return;
  }
  if(action==='package-clear'){packageMelds=[];renderPackage();return;}
- if(action==='setup'){
-  const cut=document.querySelector('#cut-position');
-  if(!cut.checkValidity()){cut.reportValidity();return;}
-  message('Демо: избрани '+selection.length+' карти, позиция '+cut.value+'. Не се раздават реални карти.');return;
- }
- if(action==='draw'||action==='undo'){preview({type:action.toUpperCase(),actorSeat:view.seat});return;}
+ if(action==='draw'||action==='undo'){dispatch({type:action.toUpperCase(),actorSeat:view.seat});return;}
  if(['meld','take','add','discard','target'].includes(action)){
   if(view.phase!=='PLAY'&&action!=='take'){message('Действието е достъпно след теглене.');return;}
   if(view.currentSeat!==view.seat){message('Не си на ход.');return;}
@@ -89,8 +128,8 @@ root.addEventListener('submit',event=>{
  if(dialogAction==='add'){command.meldId=f.get('meldId');command.cardIds=ids;command.side=f.get('side');}
  if(dialogAction==='discard')command.cardId=ids[0];
  if(dialogAction==='take'){command.keyKind=f.get('keyKind');command.keyCardIds=ids;if(command.keyKind==='RUN'&&f.get('direction'))command.runDirection=f.get('direction');if(packageMelds.length)command.openingPackage=structuredClone(packageMelds);}
- closeDialog();preview(command);
+ const extra=f.get('extra');
+ if(command.type==='TAKE'&&command.keyKind==='WILD_ONLY'&&extra&&extra!=='auto')command.additionalWildIds=[extra];
+ dispatch(command,extra==='auto');
 });
-root.addEventListener('change',e=>{if(e.target.id==='scenario')location.hash=e.target.value;});
-window.addEventListener('hashchange',()=>{render();document.querySelector('#main').focus();});
-render();
+home();

@@ -1,4 +1,4 @@
-import {face} from './fixtures.js';
+import {getCard as face} from '../engine/model/cards.js';
 export const suits={C:'♣',D:'♦',H:'♥',S:'♠'};
 const suitNames={C:'спатия',D:'каро',H:'купа',S:'пика'};
 export const esc = value => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -14,7 +14,7 @@ export function card(id,{selectable=false,selected=false,mini=false,scope='hand'
     '<span class="'+cls+'" role="img" aria-label="'+esc(label)+'">'+inner+'</span>';
 }
 export function playerTile(p,active,ownTeam){
-  return '<article class="player-tile '+(active?'active-player':'')+'"><div class="avatar '+(p.teamId===ownTeam?'ally':'rival')+'" aria-hidden="true">'+(p.seat===2?'П':p.seat===1?'1':'2')+'</div><div class="player-details"><strong>'+esc(p.name)+'</strong><span>'+fmt(p.count)+' карти · '+p.redThrees.length+' червени 3</span></div><div class="red-display">'+p.redThrees.map(id=>card(id,{mini:true})).join('')+'</div>'+(active?'<span class="turn-badge">На ход</span>':'')+'</article>';
+  return '<article class="player-tile '+(active?'active-player':'')+'"><div class="avatar '+(p.teamId===ownTeam?'ally':'rival')+'" aria-hidden="true">'+(p.seat+1)+'</div><div class="player-details"><strong>'+esc(p.name)+'</strong><span>'+fmt(p.count)+' карти · '+p.redThrees.length+' червени 3</span></div><div class="red-display">'+p.redThrees.map(id=>card(id,{mini:true})).join('')+'</div>'+(active?'<span class="turn-badge">На ход</span>':'')+'</article>';
 }
 export function scoreBoard(teams){
   return '<section class="scoreboard" aria-label="Резултат">'+teams.map(t=>'<article class="score-tile"><div><strong>'+esc(t.name)+'</strong><p>'+esc(openLabel[t.openingStatus])+' · Праг '+fmt(t.openingThreshold)+'</p></div><span class="score-value">'+fmt(t.matchScore)+'</span></article>').join('')+'</section>';
@@ -36,7 +36,7 @@ export function playerHand(v,selection){
 export function actionBar(v){
   const own=v.currentSeat===v.seat,draw=own&&v.phase==='DRAW',play=own&&v.phase==='PLAY';
   const btn=(id,label,enabled,cls='')=>'<button type="button" class="'+cls+'" data-action="'+id+'" '+(enabled?'':'disabled')+'>'+label+'</button>';
-  return '<section class="action-area" aria-label="Игрови действия"><div class="action-bar">'+btn('draw','Тегли',draw,'primary')+btn('take','Вземи купа',draw&&!v.blockRemaining&&v.pileCount>1,'primary')+btn('meld','Свали комбинация',play)+btn('add','Добави',play)+btn('undo','Отмени',play&&v.canUndo)+btn('discard','Хвърли',play,'discard-btn')+'</div><p class="feedback" id="feedback" role="status" aria-live="polite">'+(own?'Избери действие.':'Изчакай своя ход.')+'</p></section>';
+  return '<section class="action-area" aria-label="Игрови действия"><div class="action-bar">'+btn('draw','Тегли',draw,'primary')+btn('take','Вземи купа',draw&&!v.blockRemaining&&v.pileCount>1&&face(v.top).rank!=='3','primary')+btn('meld','Свали комбинация',play)+btn('add','Добави',play&&v.teams[0].melds.length>0)+btn('undo','Отмени',play&&v.canUndo)+btn('discard','Хвърли',play&&(!v.opening?.pending||v.opening.ready),'discard-btn')+'</div><p class="feedback" id="feedback" role="status" aria-live="polite">'+(own?'Избери действие.':'Изчакай своя ход.')+'</p></section>';
 }
 export function scoreBreakdown(v){
   const rows=[['M','Свалени картови точки'],['B','Бонус канасти'],['H','Карти в ръцете'],['R','Червени тройки'],['K','Черни тройки'],['C','Бонус затваряне'],['delta','Резултат от раздаването'],['before','Предишен резултат'],['after','Общ резултат']];
