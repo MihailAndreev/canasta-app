@@ -1,178 +1,96 @@
-import cardsUrl from 'svg-cards/svg-cards.svg?url';
-
-const handCards = [
-  'club_1',
-  'heart_10',
-  'spade_king',
-  'diamond_queen',
-  'heart_7',
-  'spade_8',
-  'club_9',
-  'diamond_3',
-  'heart_4',
-  'spade_5',
-  'club_6',
-  'diamond_jack',
-  'heart_2',
-  'spade_1',
-  'joker_red',
-  'diamond_5',
-  'club_2',
-  'heart_8',
-  'spade_10',
-  'diamond_king',
-  'club_7',
-  'heart_9',
-  'spade_2',
-  'diamond_6',
-  'club_8',
-  'heart_jack',
-  'spade_queen',
-  'diamond_9',
-  'club_10',
-  'heart_king',
-  'spade_4',
-  'diamond_8',
-  'club_jack',
-  'heart_6',
-  'spade_7',
-  'diamond_2',
-  'club_5',
-  'heart_3',
-  'spade_9',
-  'diamond_7',
-  'club_queen',
-  'heart_5',
-  'spade_6',
-  'diamond_10',
-  'club_3',
-  'heart_1',
-  'spade_3',
-  'diamond_4',
-  'club_4',
-  'heart_3',
-   'club_1',
-  'heart_10',
-  'club_9',
-  'diamond_3',
-  'heart_4',
-  'spade_5',
-  'club_6',
-  'diamond_jack',
-  'heart_2',
-  'spade_1',
-  'joker_red',
-  'diamond_5',
-  'club_2',
-  'heart_8',
-  'spade_10',
-  'diamond_king',
-  'club_7',
-  'heart_9',
-  'spade_2',
-  'diamond_6',
-   'diamond_6',
-     'diamond_6',
-   'diamond_6',
-     'diamond_6',
-
-  
-];
-
-const svgNamespace = 'http://www.w3.org/2000/svg';
-const xlinkNamespace = 'http://www.w3.org/1999/xlink';
-const maxRowCards = 35;
-const maxRedThrees = 4;
-
-function isRedThree(cardId) {
-  return cardId === 'diamond_3' || cardId === 'heart_3';
+import {fixture,scenarios,face} from '../../src/ui/fixtures.js';
+import {shell,screenContent,dialogContent} from '../../src/ui/screens.js';
+import {card,esc} from '../../src/ui/components.js';
+const root=document.querySelector('#game-app');
+let screen,view,selection=[],dialogSelection=[],dialogAction=null,packageMelds=[],trigger=null;
+function currentScreen(){const id=location.hash.slice(1);return scenarios.some(([key])=>key===id)?id:'play';}
+function render(){
+ screen=currentScreen();view=fixture(screen);selection=[];dialogSelection=[];dialogAction=null;packageMelds=[];
+ root.innerHTML=shell(screen,screenContent(screen,view,selection));
 }
-
-function createCardSvg(cardId) {
-  const card = document.createElementNS(svgNamespace, 'svg');
-  card.classList.add('hand-card');
-  card.setAttribute('viewBox', '0 0 169.075 244.64');
-  card.setAttribute('role', 'img');
-  card.setAttribute('aria-label', cardId.replace('_', ' '));
-
-  const use = document.createElementNS(svgNamespace, 'use');
-  const href = `${cardsUrl}#${cardId}`;
-  use.setAttribute('href', href);
-  use.setAttributeNS(xlinkNamespace, 'href', href);
-
-  card.appendChild(use);
-  return card;
+function message(text,inside=false){const node=document.getElementById(inside?'dialog-feedback':'feedback');if(node)node.textContent=text;}
+function toggle(list,id,single=false){const i=list.indexOf(id);if(i!==-1)list.splice(i,1);else {if(single)list.length=0;list.push(id);}}
+function updateSelection(dialog=false){
+ const list=dialog?dialogSelection:selection;
+ const scope=dialog?document.querySelector('#action-dialog'):document.querySelector('#main');
+ scope.querySelectorAll('button[data-card]').forEach(b=>{
+  const n=list.indexOf(b.dataset.card);
+  b.classList.toggle('selected',n!==-1);b.setAttribute('aria-pressed',String(n!==-1));
+  b.querySelector('.selected-order')?.remove();
+  if(n!==-1){const badge=document.createElement('span');badge.className='selected-order';badge.setAttribute('aria-hidden','true');badge.textContent=n+1;b.append(badge);}
+ });
+ const count=document.querySelector('#selection-count');if(count&&!dialog)count.textContent=selection.length;
 }
-
-function updateRowOverlay(row) {
-  if (!row) return;
-
-  const cards = row.querySelectorAll('.hand-card');
-  if (cards.length <= 1) {
-    row.style.setProperty('--hand-overlap', '0px');
-    return;
-  }
-
-  const cardWidth = cards[0].getBoundingClientRect().width || 84;
-  const available = row.clientWidth;
-  if (available <= 0) return;
-
-  const rawStep = (available - cardWidth) / (cards.length - 1);
-  const step = Math.max(16, Math.min(cardWidth, rawStep));
-  const overlap = step - cardWidth;
-  row.style.setProperty('--hand-overlap', `${overlap}px`);
+function closeDialog(){
+ const d=document.querySelector('#action-dialog');if(d.open)d.close();
+ dialogAction=null;packageMelds=[];trigger?.focus();
 }
-
-function renderPlayerHand() {
-  const hand = document.getElementById('player-hand');
-  const redThreesHost = document.getElementById('hand-red-threes');
-  const rowTop = document.getElementById('hand-row-top');
-  const rowBottom = document.getElementById('hand-row-bottom');
-  const totalCounter = document.getElementById('hand-counter-total');
-  const red3Counter = document.getElementById('hand-counter-red3');
-
-  if (!hand || !redThreesHost || !rowTop || !rowBottom || !totalCounter || !red3Counter) return;
-
-  redThreesHost.innerHTML = '';
-  rowTop.innerHTML = '';
-  rowBottom.innerHTML = '';
-
-  const redThrees = handCards.filter(isRedThree);
-  const regularCards = handCards.filter((cardId) => !isRedThree(cardId));
-
-  redThrees.slice(0, maxRedThrees).forEach((cardId) => {
-    redThreesHost.appendChild(createCardSvg(cardId));
-  });
-
-  const topCards = regularCards.slice(0, maxRowCards);
-  const bottomCards = regularCards.slice(maxRowCards, maxRowCards * 2);
-
-  topCards.forEach((cardId) => rowTop.appendChild(createCardSvg(cardId)));
-  bottomCards.forEach((cardId) => rowBottom.appendChild(createCardSvg(cardId)));
-
-  if (bottomCards.length === 0) {
-    rowTop.classList.add('centered');
-  } else {
-    rowTop.classList.remove('centered');
-  }
-  rowBottom.classList.remove('centered');
-
-  const totalValue = totalCounter.querySelector('.hand-counter-value');
-  const red3Value = red3Counter.querySelector('.hand-counter-value');
-  if (totalValue) totalValue.textContent = handCards.length.toString();
-  if (red3Value) red3Value.textContent = redThrees.length.toString();
-
-  requestAnimationFrame(() => {
-    updateRowOverlay(rowTop);
-    updateRowOverlay(rowBottom);
-  });
+function showDialog(action,button,target){
+ if(action==='add'&&!view.teams[0].melds.length){message('Няма комбинация за добавяне.');return;}
+ trigger=button;dialogAction=action;dialogSelection=selection.filter(id=>action==='discard'||view.hand.includes(id));packageMelds=[];
+ const d=document.querySelector('#action-dialog');d.innerHTML=dialogContent(action,view,dialogSelection,target);
+ d.showModal();d.addEventListener('close',()=>{dialogAction=null;packageMelds=[];trigger?.focus();},{once:true});
 }
-
-document.addEventListener('DOMContentLoaded', () => {
-  renderPlayerHand();
-
-  window.addEventListener('resize', () => {
-    updateRowOverlay(document.getElementById('hand-row-top'));
-    updateRowOverlay(document.getElementById('hand-row-bottom'));
-  });
+function preview(command){
+ // Only emits a typed intent. CAN-04-02 will dispatch to authoritative engine.
+ root.dispatchEvent(new CustomEvent('canastify:preview-intent',{detail:structuredClone(command)}));
+ message('Демо: '+command.type+' · командата е подготвена, не е изпълнена.');
+}
+function renderPackage(){
+ const node=document.querySelector('#package-list');
+ if(node)node.innerHTML=packageMelds.map(m=>'<div class="package-entry"><strong>'+esc(m.kind)+'</strong><div>'+m.cards.map(id=>card(id,{mini:true})).join('')+'</div></div>').join('');
+}
+root.addEventListener('click',event=>{
+ const button=event.target.closest('button');
+ if(!button||button.disabled)return;
+ if(button.dataset.card){
+  const dialog=Boolean(button.closest('dialog'));
+  if(dialog&&packageMelds.some(m=>m.cards.includes(button.dataset.card))){message('Тази карта вече е в пакета.',true);return;}
+  toggle(dialog?dialogSelection:selection,button.dataset.card,dialogAction==='discard'&&dialog);
+  updateSelection(dialog);return;
+ }
+ const action=button.dataset.action;if(!action)return;
+ if(action==='sort'){
+  const rank=['2','3','4','5','6','7','8','9','10','J','Q','K','A','JOKER'];
+  view.hand.sort((a,b)=>rank.indexOf(face(a).rank)-rank.indexOf(face(b).rank)||a.localeCompare(b));
+  const row=root.querySelector('.hand-cards');
+  for(const id of view.hand){const item=[...row.children].find(el=>el.dataset.card===id);if(item)row.append(item);}
+  message('Картите са подредени по ранг.');return;
+ }
+ if(action==='clear'){selection=[];updateSelection();return;}
+ if(action==='cancel'){closeDialog();return;}
+ if(action==='package-add'){
+  if(!dialogSelection.length){message('Избери карти за пакета.',true);return;}
+  const f=new FormData(document.querySelector('#command-form'));
+  packageMelds.push({kind:f.get('openingKind'),cards:[...dialogSelection]});
+  dialogSelection=[];renderPackage();updateSelection(true);message('Добавено в черновата на пакета.',true);return;
+ }
+ if(action==='package-clear'){packageMelds=[];renderPackage();return;}
+ if(action==='setup'){
+  const cut=document.querySelector('#cut-position');
+  if(!cut.checkValidity()){cut.reportValidity();return;}
+  message('Демо: избрани '+selection.length+' карти, позиция '+cut.value+'. Не се раздават реални карти.');return;
+ }
+ if(action==='draw'||action==='undo'){preview({type:action.toUpperCase(),actorSeat:view.seat});return;}
+ if(['meld','take','add','discard','target'].includes(action)){
+  if(view.phase!=='PLAY'&&action!=='take'){message('Действието е достъпно след теглене.');return;}
+  if(view.currentSeat!==view.seat){message('Не си на ход.');return;}
+  showDialog(action==='target'?'add':action,button,button.dataset.meld);
+ }
 });
+root.addEventListener('submit',event=>{
+ if(event.target.id!=='command-form')return;
+ event.preventDefault();
+ const f=new FormData(event.target),ids=[...dialogSelection];
+ if(!ids.length){message('Избери карти.',true);return;}
+ if(dialogAction==='discard'&&ids.length!==1){message('Избери точно една карта.',true);return;}
+ const command={type:({meld:'MELD',add:'ADD_TO_MELD',discard:'DISCARD',take:'TAKE'})[dialogAction],actorSeat:view.seat};
+ if(dialogAction==='meld'){command.meld={kind:f.get('kind'),cards:ids};if(f.get('kind')==='RUN'&&f.get('direction'))command.meld.direction=f.get('direction');}
+ if(dialogAction==='add'){command.meldId=f.get('meldId');command.cardIds=ids;command.side=f.get('side');}
+ if(dialogAction==='discard')command.cardId=ids[0];
+ if(dialogAction==='take'){command.keyKind=f.get('keyKind');command.keyCardIds=ids;if(command.keyKind==='RUN'&&f.get('direction'))command.runDirection=f.get('direction');if(packageMelds.length)command.openingPackage=structuredClone(packageMelds);}
+ closeDialog();preview(command);
+});
+root.addEventListener('change',e=>{if(e.target.id==='scenario')location.hash=e.target.value;});
+window.addEventListener('hashchange',()=>{render();document.querySelector('#main').focus();});
+render();
