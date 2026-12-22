@@ -1,3 +1,5 @@
+import {play,openingStatus} from './play.js';
+import {settleRound} from '../rules/score.js';
 import {isRedThree, isBlackThree} from '../model/cards.js';
 import {ACQUISITION, PHASE, ROUND_END_REASON, assertState, nextSeat} from '../state/state.js';
 import {ActionError, requireAction} from './action-error.js';
@@ -12,7 +14,7 @@ const FIELDS = Object.freeze({
   TAKE:['type','actorSeat','keyKind','keyCardIds','runDirection','additionalWildIds','openingPackage'],
   DISCARD:['type','actorSeat','cardId'],
   MELD:['type','actorSeat','meld'],
-  ADD_TO_MELD:['type','actorSeat','meldId','cardIds'],
+  ADD_TO_MELD:['type','actorSeat','meldId','cardIds','side'],
   UNDO:['type','actorSeat'],
 });
 
@@ -53,10 +55,9 @@ function discard(next, action) {
   const redIndex=p.redThrees.indexOf(action.cardId);
   requireAction(typeof action.cardId==='string' && (handIndex!==-1 || redIndex!==-1),
     'NOT_OWNED','Discard must be one card from your hand or your own visible red threes');
-  // Fail closed on an unfinished opening until CAN-03-03 supplies its validator.
-  const team=next.teams[p.teamId];
-  requireAction(team.opened || team.melds.length===0,'RULES_PENDING',
-    'Discard during pending opening requires the CAN-03-03 opening validator');
+  const opening=openingStatus(next);
+  requireAction(!opening.pending || opening.ready,'OPENING_THRESHOLD','Opening is incomplete');
+  if (opening.ready) next.teams[p.teamId].opened=true;
   next.phase=PHASE.DISCARD; // transient within the atomic DISCARD operation
   if (handIndex!==-1) p.hand.splice(handIndex,1);
   else p.redThrees.splice(redIndex,1);
@@ -94,18 +95,16 @@ export function applyAction(state, action) {
     const acquire=action.type===ACTION.DRAW || action.type===ACTION.TAKE;
     requireAction(acquire ? state.phase===PHASE.DRAW && state.turn.acquisition===null : state.phase===PHASE.PLAY,
       'WRONG_PHASE','An acquisition is allowed once; play/discard follows acquisition');
-    if ([ACTION.MELD,ACTION.ADD_TO_MELD,ACTION.UNDO].includes(action.type)) {
-      requireAction(false,'RULES_PENDING','Optional meld and undo validation belongs to CAN-03-03');
-    }
     const next=structuredClone(state);
     if (action.type===ACTION.DRAW) drawStock(next);
     else if (action.type===ACTION.TAKE) {
       takePile(next,action);
       next.phase=PHASE.PLAY;
-      next.turn={acquisition:ACQUISITION.PILE};
-    } else discard(next,action);
+
+    } else if (action.type===ACTION.DISCARD) discard(next,action);
+    else play(next,action);
     assertState(next);
-    return {ok:true,state:next};
+    return {ok:true,state:next.phase===PHASE.ROUND_END?settleRound(next):next};
   } catch (error) {
     if (error instanceof ActionError) return {ok:false,code:error.code,message:error.message,state};
     throw error;

@@ -1,16 +1,9 @@
+import {newMeld,openBeforeTake} from './play.js';
+import {validateMeld} from '../rules/meld.js';
 import {getCard, isNatural, isWild, isRedThree, RANKS} from '../model/cards.js';
 import {requireAction} from './action-error.js';
 
 const NATURAL_ORDER = RANKS.slice(2); // 4…A; no wrap
-
-function newMeld(state, team, kind, cards, metadata = {}) {
-  const used = new Set(state.teams.flatMap(t => t.melds.map(m => m.id)));
-  let n = 1;
-  while (used.has(`r${state.roundNumber}-t${team.id}-m${n}`)) n++;
-  const meld = {id:`r${state.roundNumber}-t${team.id}-m${n}`,kind,cards:[...cards],...metadata};
-  team.melds.push(meld);
-  return meld;
-}
 
 function uniqueCards(ids) {
   return Array.isArray(ids) && [...ids].every(id => typeof id === 'string') &&
@@ -66,7 +59,7 @@ function wildPlan(team, mandatory, extra, playerHand, pile) {
 /**
  * Called only on a private candidate snapshot. Validates a complete TAKE key,
  * moves the top and key to the meld, remaining pile to hand/red-three zone.
- * Closed-team opening packages and optional subsequent melds are handled in CAN-03-03.
+ * Opening and key are committed together by applyAction.
  */
 export function takePile(next, action) {
   const player = next.players[action.actorSeat], team = next.teams[player.teamId];
@@ -84,9 +77,10 @@ export function takePile(next, action) {
   requireAction(action.keyKind==='WILD_ONLY' || extra.length===0,'INVALID_KEY','Extra wild cards are only for wild keys');
   requireAction(action.keyKind==='RUN' || action.runDirection===undefined,'INVALID_KEY','Direction is only for a run key');
   requireAction(action.openingPackage===undefined || !team.opened,'INVALID_KEY','Opening package is for a closed team only');
+  let openingPoints;
   if (!team.opened) {
     requireAction(action.openingPackage!==undefined,'TEAM_CLOSED','Opening package is required for a closed team');
-    requireAction(false,'RULES_PENDING','Atomic opening plus TAKE requires CAN-03-03 opening validation');
+    openingPoints=openBeforeTake(next,action);
   }
   const mandatory = [...key,top];
   let plan;
@@ -116,7 +110,13 @@ export function takePile(next, action) {
     else player.hand.push(id);
   }
   next.discardPile=[];
-  plan();
+  const result=plan();
+  for (const meld of team.melds) validateMeld(meld);
+  next.turn={acquisition:'PILE'};
+  if (!team.opened) Object.assign(next.turn,{lockedOpening:true,openingPoints});
+  if (action.keyKind==='RUN') {
+    next.turn.runKey={id:result.id,top,topAtStart:result.cards[0]===top,pile:pile.slice(0,-1),usedHand:0};
+  }
   requireAction(player.hand.length>0 || player.redThrees.length>0, 'NO_DISCARD',
     'Mandatory key meld must leave a legal card for the required discard');
 }

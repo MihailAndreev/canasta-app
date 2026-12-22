@@ -244,20 +244,20 @@ test('GR-068: red three under legal top is exposed without replacement draw',()=
   assert.deepEqual(next.stock,s.stock);
 });
 
-test('Closed-team TAKE requires package and fails closed until opening validator exists',()=>{
+test('Closed-team TAKE requires package and rejects malformed packages',()=>{
   const s=fixture({hands:{0:[...setKey,other]},discardPile:[filler,setTop],opened:[false,true]});
   rejected(s,take('SET',setKey),'TEAM_CLOSED');
-  rejected(s,take('SET',setKey,{openingPackage:[{cards:[other]}]}),'RULES_PENDING');
+  rejected(s,take('SET',setKey,{openingPackage:[{cards:[other]}]}),'INVALID_MELD');
 });
 
-test('GR-078/079: last-card discard closes both with and without canasta (scoring deferred)',()=>{
+test('GR-078/079: last-card discard closes both with and without canasta',()=>{
   const canasta=all.filter(id=>getCard(id).rank==='7').slice(0,7);
   for (const melds of [{0:[{id:'m1',kind:'SET',cards:canasta}]},{}]) {
     const s=fixture({hands:{0:[other]},phase:PHASE.PLAY,melds});
     const next=accepted(s,discard(other));
     assert.equal(next.phase,PHASE.ROUND_END);
-    assert.deepEqual(next.roundEnd,{reason:ROUND_END_REASON.CLOSED,closingSeat:0,specialBlackThrees:false});
-    assert.deepEqual(next.teams.map(t=>t.matchScore),s.teams.map(t=>t.matchScore));
+    assert.partialDeepStrictEqual(next.roundEnd,{reason:ROUND_END_REASON.CLOSED,closingSeat:0,specialBlackThrees:false});
+    assert.equal(next.roundEnd.scores[0].C,100);
     rejected(next,draw(),'WRONG_PHASE');
   }
 });
@@ -278,7 +278,7 @@ test('GR-083/105: special close with all four physical black threes and another 
   for (const v of variants) {
     const next=accepted(fixture({...v,phase:PHASE.PLAY}),discard(v.discardId));
     assert.deepEqual(next.players[0].hand,blackThrees);
-    assert.deepEqual(next.roundEnd,{reason:ROUND_END_REASON.CLOSED,closingSeat:0,specialBlackThrees:true});
+    assert.partialDeepStrictEqual(next.roundEnd,{reason:ROUND_END_REASON.CLOSED,closingSeat:0,specialBlackThrees:true});
   }
 });
 
@@ -297,9 +297,9 @@ test('GR-097: empty stock and pile at most one yields automatic round end withou
   for (const discardPile of [[],[setTop]]) {
     const s=fixture({hands:{0:[other]},stock:[],discardPile});
     const next=accepted(s,draw());
-    assert.deepEqual(next.roundEnd,{reason:ROUND_END_REASON.STOCK_EXHAUSTED,closingSeat:null,specialBlackThrees:false});
+    assert.partialDeepStrictEqual(next.roundEnd,{reason:ROUND_END_REASON.STOCK_EXHAUSTED,closingSeat:null,specialBlackThrees:false});
     assert.equal(next.phase,PHASE.ROUND_END);
-    assert.deepEqual(next.teams.map(t=>t.matchScore),s.teams.map(t=>t.matchScore));
+    assert.deepEqual(next.roundEnd.scores.map(t=>t.C),[0,0]);
   }
 });
 
@@ -356,10 +356,10 @@ test('Wild key with unfinished three needs one additional eligible wild card',()
   assert.ok(next.teams[0].melds[1].cards.includes(extra));
 });
 
-test('Pending closed-team meld state cannot bypass unimplemented opening validation',()=>{
+test('Pending closed-team meld state cannot bypass opening validation',()=>{
   const s=fixture({hands:{0:[other]},phase:PHASE.PLAY,opened:[false,true],
     melds:{0:[{id:'m1',kind:'SET',cards:[c(1,'C','5'),c(1,'D','5'),c(1,'S','5')]}]}});
-  rejected(s,discard(other),'RULES_PENDING');
+  rejected(s,discard(other),'OPENING_THRESHOLD');
 });
 
 test('Wild key may supply necessary additional wild from the acquired pile',()=>{
@@ -374,10 +374,10 @@ test('Wild key may supply necessary additional wild from the acquired pile',()=>
   assert.deepEqual(next.players[0].hand,[other,filler]);
 });
 
-test('Optional melds and undo cannot bypass deferred rules or mutate state',()=>{
+test('Malformed optional actions and empty undo are rejected',()=>{
   const s=fixture({hands:{0:[...setKey,other]},phase:PHASE.PLAY});
   for (const type of [ACTION.MELD,ACTION.ADD_TO_MELD,ACTION.UNDO])
-    rejected(s,{type,actorSeat:0},'RULES_PENDING');
+    rejected(s,{type,actorSeat:0},type===ACTION.UNDO?'NOTHING_TO_UNDO':'INVALID_CARDS');
 });
 
 test('Malformed actions and discard of foreign stock/card/array are rejected',()=>{
