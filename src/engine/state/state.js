@@ -4,6 +4,8 @@ export const SEATS = Object.freeze([0, 1, 2, 3]);
 export const PHASE = Object.freeze({
   SETUP: 'SETUP', DRAW: 'DRAW', PLAY: 'PLAY', DISCARD: 'DISCARD', ROUND_END: 'ROUND_END',
 });
+export const ACQUISITION = Object.freeze({STOCK: 'STOCK', PILE: 'PILE'});
+export const ROUND_END_REASON = Object.freeze({CLOSED: 'CLOSED', STOCK_EXHAUSTED: 'STOCK_EXHAUSTED'});
 export const MELD_KIND = Object.freeze(['SET', 'RUN', 'WILD_ONLY']);
 
 /**
@@ -11,7 +13,7 @@ export const MELD_KIND = Object.freeze(['SET', 'RUN', 'WILD_ONLY']);
  * @typedef {{id:string, kind:'SET'|'RUN'|'WILD_ONLY', cards:string[]}} Meld
  * @typedef {{id:number, playerSeats:number[], matchScore:number, opened:boolean, melds:Meld[]}} Team
  * @typedef {{roundNumber:number, dealerSeat:number, currentSeat:number, phase:string,
- * stock:string[], discardPile:string[], players:Player[], teams:Team[], redThreeBlockRemaining:number}} RoundState
+ * stock:string[], discardPile:string[], players:Player[], teams:Team[], redThreeBlockRemaining:number, turn:{acquisition:null|'STOCK'|'PILE'}, roundEnd:null|{reason:string,closingSeat:number|null,specialBlackThrees:boolean}}} RoundState
  */
 
 export function assertSeat(seat) {
@@ -45,6 +47,7 @@ export function createRoundState({deck, dealerSeat, roundNumber = 1, matchScores
       id, playerSeats: [id, id + 2], matchScore: matchScores[id], opened: false, melds: [],
     })),
     redThreeBlockRemaining: 0,
+    turn: {acquisition: null}, roundEnd: null,
   };
   assertState(state);
   return state;
@@ -70,6 +73,19 @@ export function indexCardZones(state) {
   invariant(Object.values(PHASE).includes(state.phase), 'unknown phase');
   invariant(Number.isInteger(state.redThreeBlockRemaining) &&
     state.redThreeBlockRemaining >= 0 && state.redThreeBlockRemaining <= 3, 'invalid red-three block counter');
+  invariant(state.turn && [null, ...Object.values(ACQUISITION)].includes(state.turn.acquisition),
+    'invalid turn acquisition');
+  invariant((state.phase === PHASE.PLAY || state.phase === PHASE.DISCARD)
+    ? state.turn.acquisition !== null : state.turn.acquisition === null, 'acquisition inconsistent with phase');
+  if (state.phase === PHASE.ROUND_END) {
+    invariant(state.roundEnd && Object.values(ROUND_END_REASON).includes(state.roundEnd.reason) &&
+      typeof state.roundEnd.specialBlackThrees === 'boolean', 'invalid round end');
+    if (state.roundEnd.reason === ROUND_END_REASON.CLOSED) {
+      invariant(state.roundEnd.closingSeat === state.currentSeat, 'invalid closing seat');
+    } else {
+      invariant(state.roundEnd.closingSeat === null && !state.roundEnd.specialBlackThrees, 'invalid automatic ending');
+    }
+  } else invariant(state.roundEnd === null, 'round-end metadata before round end');
   array(state.players, 'players');
   array(state.teams, 'teams');
   invariant(state.players.length === 4 && state.teams.length === 2, 'expected four players and two teams');

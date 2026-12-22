@@ -2,3 +2,4 @@
 export * from './model/cards.js';
 export * from './state/state.js';
 export * from './state/setup.js';
+export * from './actions/turn.js';
